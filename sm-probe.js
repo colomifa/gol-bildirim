@@ -55,6 +55,19 @@ async function inspect() {
   const dailyFixtures = Array.isArray(daily.data) ? daily.data : daily.data ? [daily.data] : [];
   const dailyXgFixtures = dailyFixtures.filter((f) => (f.expected || []).some((x) => Number(x.type_id) === 5304 && x.data?.value != null)).length;
   const dailyStatisticTypes = [...new Set(dailyFixtures.flatMap((f) => (f.statistics || []).map((x) => x.type?.name || x.type?.developer_name)).filter(Boolean))];
+  const statsSample = dailyFixtures.find((f) => (f.statistics || []).length > 0) || null;
+  const sampleData = statsSample ? {
+    fixtureId: statsSample.id,
+    fixtureName: statsSample.name || null,
+    state: statsSample.state?.state || statsSample.state_id || null,
+    participants: (statsSample.participants || []).map((p) => ({ id: p.id, name: p.name, meta: p.meta || null })),
+    scores: statsSample.scores || [],
+    statisticRows: (statsSample.statistics || []).filter((x) => /shots total|shots on target|shots inside|shots outside/i.test(String(x.type?.name || x.type?.developer_name || ""))).map((x) => ({
+      typeId: x.type_id, typeName: x.type?.name || x.type?.developer_name || null,
+      participantId: x.participant_id, location: x.location || null, value: x.data?.value ?? null,
+    })),
+    xgRows: statsSample.expected || [],
+  } : null;
   const leagues = await get("/leagues?include=country&per_page=50");
   const leagueRows = Array.isArray(leagues.data) ? leagues.data : leagues.data ? [leagues.data] : [];
   let oddsStatus = null;
@@ -75,6 +88,7 @@ async function inspect() {
     dailyFixtures: dailyFixtures.length,
     dailyXgFixtures,
     dailyStatisticTypes,
+    sampleData,
     availableLeagues: leagueRows.map((l) => ({ id: l.id, name: l.name, country: l.country?.name || null })),
     dailyStatus: daily.status,
     leaguesStatus: leagues.status,

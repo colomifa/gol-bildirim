@@ -1,7 +1,7 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { findTriggered, formatAlert, condsMatch, toMetrics, pkey } from "./rules.mjs";
+import { findTriggered, formatAlert, condsMatch, toMetrics, pkey, trailingFavoriteShotAlert } from "./rules.mjs";
 import { scoreGoalContext, trainingVector, trainLogistic, predictTrainedProbability, canSendGoalAlert } from "./goal-model.mjs";
 import {
   sportmonksFixtureToLegacy, sportmonksEventsToLegacy,
@@ -299,7 +299,7 @@ function pickOU(bets, line = 2.5) {
 }
 
 function oddsSet(bets, live) {
-  const w = pick1x2(bets, live ? /^(fulltime result|match winner)$/i : /^match winner$/i) || {};
+  const w = pick1x2(bets, live ? /^(fulltime result|match winner)$/i : /^(fulltime result|match winner)$/i) || {};
   const ou = pickOU(bets) || {};
   const o = { ...w, over25: ou.over, under25: ou.under };
   return Object.values(o).some((v) => v) ? o : null;
@@ -1015,6 +1015,40 @@ async function poll() {
     }
 
     await Promise.all([...statTasks, ...otherTasks, ...profileTasks]);
+
+    // Yalnızca Gol Bildirim'e özel kural: maç önü favorisi 1 gol geride ve
+    // son 10 dakikada en az 3 şut attıysa Telegram'a doğrudan bildirim gönder.
+    for (const m of playing) {
+      if (!RUNNING.has(m.short)) continue;
+      const x = extra.get(m.id) || {};
+      if (!x.pre) continue;
+      const window10 = goalWindowStats(x, m, 10);
+      if (!window10.ready) continue;
+      const candidate = trailingFavoriteShotAlert(m, window10.metrics.shots);
+      if (!candidate) continue;
+      const alertKey = "builtin-trailing-favorite-shots:" + m.id;
+      if (fired[alertKey]) continue;
+      await safe(async () => {
+        const team = candidate.side === "home" ? m.home : m.away;
+        const opponent = candidate.side === "home" ? m.away : m.home;
+        const teamShots = candidate.shots;
+        const message = [
+          "🚨 <b>GERİDEKİ FAVORİ BASKISI</b>",
+          "🏟 " + htmlSafe(m.home) + " – " + htmlSafe(m.away),
+          "⏱ " + m.minute + "' · Skor " + m.homeGoals + "-" + m.awayGoals,
+          "⭐ Favori takım: <b>" + htmlSafe(team) + "</b> (maç önü oranı " + candidate.odd.toFixed(2) + ")",
+          "📉 " + htmlSafe(team) + " bir gol geride (" + htmlSafe(opponent) + " önde)",
+          "🎯 Son 10 dakikada şut: <b>" + teamShots + "</b>",
+          "Kural: Maç önü oranı < 1.70 · 1 gol geride · Son 10 dk en az 3 şut",
+        ].join("\n");
+        await sendTelegram(message);
+        const sentAt = Date.now();
+        fired[alertKey] = sentAt;
+        saveFired();
+        addNotification(m, { name: "Gerideki favori: son 10 dk 3 şut" }, m.minute, sentAt);
+        console.log("Özel kural bildirimi gönderildi:", team, m.home, "-", m.away);
+      });
+    }
 
     // Bildirim kuralları. En az bir takımda sayısal xG varsa maç xG verisine sahip kabul edilir.
     let xgBlocked = 0;

@@ -81,6 +81,22 @@ const COUNTRY = { Turkey: "Türkiye", England: "İngiltere", Spain: "İspanya", 
 const f = (v, d = 0) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : Number(v).toFixed(d));
 const odds = (o) => (o ? `1 ${f(o.home, 2)} · X ${f(o.draw, 2)} · 2 ${f(o.away, 2)} · 2.5Ü ${f(o.over25, 2)}` : "yok");
 
+ 
+// Özel Gol Bildirim kuralı: maç önü favorisi 1 gol gerideyken son 10 dk'da
+// en az 3 şut atmışsa, ilgili takım için bildirim adayı üret.
+export function trailingFavoriteShotAlert(match, last10Shots) {
+  const homeGoals = num(match.homeGoals), awayGoals = num(match.awayGoals);
+  if (homeGoals === null || awayGoals === null || Math.abs(homeGoals - awayGoals) !== 1) return null;
+  const homeOdd = num(match.preOdds?.home), awayOdd = num(match.preOdds?.away);
+  if (homeGoals < awayGoals && homeOdd !== null && homeOdd < 1.7 && num(last10Shots?.home) >= 3) {
+    return { side: "home", odd: homeOdd, shots: num(last10Shots.home) };
+  }
+  if (awayGoals < homeGoals && awayOdd !== null && awayOdd < 1.7 && num(last10Shots?.away) >= 3) {
+    return { side: "away", odd: awayOdd, shots: num(last10Shots.away) };
+  }
+  return null;
+}
+
 export function formatAlert(m, rule) {
   const total = add(num(m.shots?.home), num(m.shots?.away));
   return [

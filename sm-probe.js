@@ -7,7 +7,7 @@ let result = { status: "starting" };
 
 async function get(path) {
   const response = await fetch(`${BASE}${path}`, {
-    headers: { Authorization: `Bearer ${TOKEN}`, Accept: "application/json" },
+    headers: { Authorization: TOKEN, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
   });
   const payload = await response.json().catch(() => ({}));

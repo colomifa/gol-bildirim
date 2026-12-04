@@ -8,6 +8,15 @@ const STATE_MAP = {
   PENDING: "TBD",
 };
 
+const STATE_ID_MAP = {
+  1: "NS", 2: "INPLAY_1ST_HALF", 3: "HT", 4: "BREAK", 5: "FT",
+  6: "INPLAY_ET", 7: "AET", 8: "FT_PEN", 9: "INPLAY_PENALTIES",
+  10: "POSTPONED", 11: "SUSPENDED", 12: "CANCELLED", 13: "TBA",
+  14: "WO", 15: "ABANDONED", 16: "DELAYED", 17: "AWARDED",
+  18: "INTERRUPTED", 19: "AWAITING_UPDATES", 21: "EXTRA_TIME_BREAK",
+  22: "INPLAY_2ND_HALF", 23: "INPLAY_ET_2ND_HALF", 25: "PEN_BREAK", 26: "PENDING",
+};
+
 const STATUS_LABEL = {
   FT: "MS", AET: "UZ", PEN: "PEN", HT: "D.A.", BT: "D.A.",
   P: "PEN", PST: "ERT", CANC: "İPT", SUSP: "ASK", INT: "ASK",
@@ -124,8 +133,8 @@ export function sportmonksFixtureToLegacy(fixture) {
   const awayParticipant = participants.find((p) => participantSide(p) === "away") || participants[1] || null;
   const homeId = homeParticipant?.id ?? null;
   const awayId = awayParticipant?.id ?? null;
-  const stateCode = String(fixture.state?.state || fixture.state?.developer_name || fixture.state?.short_name || "");
-  const short = STATE_MAP[stateCode] || STATE_MAP[String(fixture.state_id)] || "TBD";
+  const stateCode = String(fixture.state?.state || fixture.state?.developer_name || fixture.state?.short_name || STATE_ID_MAP[fixture.state_id] || "");
+  const short = STATE_MAP[stateCode] || "TBD";
   const period = included(fixture.periods).find((p) => p.ticking === true);
   const minute = num(period?.minutes ?? period?.minute ?? fixture.minute ?? fixture.time?.minute) ?? 0;
   const score = scorePair(fixture.scores);

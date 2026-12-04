@@ -3,9 +3,14 @@ import fs from "fs";
 import path from "path";
 import { findTriggered, formatAlert, condsMatch, toMetrics, pkey } from "./rules.mjs";
 import { scoreGoalContext, trainingVector, trainLogistic, predictTrainedProbability, canSendGoalAlert } from "./goal-model.mjs";
+import {
+  sportmonksFixtureToLegacy, sportmonksEventsToLegacy,
+  sportmonksOddsToLegacy, sportmonksLiveOddsToLegacy,
+  sportmonksStandingsToLegacy, stripSportmonksFixtureId,
+} from "./sportmonks-provider.mjs";
 
 const env = process.env;
-const { BOT_TOKEN, CHAT_ID, PANEL_PASSWORD, API_KEY, DATA_DIR = ".", TIMEZONE = "Europe/Istanbul", BOOKMAKER_ID = "8" } = env;
+const { BOT_TOKEN, CHAT_ID, PANEL_PASSWORD, API_KEY, SPORTMONKS_TOKEN, DATA_DIR = ".", TIMEZONE = "Europe/Istanbul", BOOKMAKER_ID = "8" } = env;
 const sec = (v, def, min) => Math.max(min, Number(v) || def);
 const POLL = 60;                 // canlı maç listesi ve kontrol döngüsü: 60 saniye
 const STATS = 60;                // istatistik güncelleme kontrolü: 60 saniye
@@ -15,7 +20,8 @@ const REQUIRE_XG = true; // xG verisi olmayan maçlarda hiçbir bildirim gönder
 // İlk 7 gün başlangıç performansı ölçülür; mevcut model ağırlıkları kullanılabilir ancak yeniden eğitim yapılmaz.
 const BASELINE_MODE = env.BASELINE_MODE !== "false";
 const BASELINE_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
-const LEAGUES = (env.LEAGUE_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+// Provider league IDs are not interchangeable. Sportmonks uses its own optional allow-list.
+const LEAGUES = (SPORTMONKS_TOKEN ? (env.SPORTMONKS_LEAGUE_IDS || "") : (env.LEAGUE_IDS || "")).split(",").map((s) => s.trim()).filter(Boolean);
 
 // ---------- Algoritma karşılaştırma kaydı (yalnızca kendi ürettiği skor/bildirim) ----------
 const COMPARISON_URL = String(env.COMPARISON_API_URL || "").replace(/\/$/, "");
@@ -131,10 +137,78 @@ async function sendTelegram(text) {
   if (!r.ok) throw new Error("Telegram hatası: " + (await r.text()));
 }
 
-// ---------- API-Football ----------
+// ---------- Sportmonks / API-Football provider ----------
 const API = "https://v3.football.api-sports.io";
+const SPORTMONKS_API = "https://api.sportmonks.com/v3/football";
 let quota = null;
+
+async function sportmonksGet(path) {
+  if (!SPORTMONKS_TOKEN) throw new Error("SPORTMONKS_TOKEN tanımlı değil");
+  const response = await fetch(`${SPORTMONKS_API}${path}`, {
+    headers: { Authorization: `Bearer ${SPORTMONKS_TOKEN}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = payload?.message || payload?.error?.message || `HTTP ${response.status}`;
+    throw new Error(`Sportmonks API: ${message}`);
+  }
+  if (payload?.errors && (Array.isArray(payload.errors) ? payload.errors.length : Object.keys(payload.errors).length)) {
+    throw new Error("Sportmonks API isteği reddedildi");
+  }
+  const data = payload?.data;
+  return data == null ? [] : Array.isArray(data) ? data : [data];
+}
+
+const SM_FIXTURE_INCLUDES = "participants;league.country;season;state;scores;periods;events.type;statistics.type;xGFixture";
+async function sportmonksApi(q) {
+  const url = new URL(q, "https://legacy-provider.invalid");
+  const path = url.pathname;
+  if (path === "/fixtures") {
+    const live = url.searchParams.get("live");
+    const date = url.searchParams.get("date");
+    const ids = url.searchParams.get("ids");
+    let rows = [];
+    if (live !== null) {
+      rows = await sportmonksGet(`/livescores/inplay?include=${SM_FIXTURE_INCLUDES}`);
+    } else if (date) {
+      rows = await sportmonksGet(`/fixtures/date/${encodeURIComponent(date)}?include=${SM_FIXTURE_INCLUDES}`);
+    } else if (ids) {
+      const cleanIds = ids.split("-").map(stripSportmonksFixtureId).filter(Boolean);
+      if (cleanIds.length) rows = await sportmonksGet(`/fixtures/multi/${cleanIds.join(",")}?include=${SM_FIXTURE_INCLUDES}`);
+    }
+    return rows.map(sportmonksFixtureToLegacy);
+  }
+  if (path === "/fixtures/events") {
+    const id = stripSportmonksFixtureId(url.searchParams.get("fixture"));
+    if (!id) return [];
+    const [fixture] = await sportmonksGet(`/fixtures/${encodeURIComponent(id)}?include=events.type;participants`);
+    return sportmonksEventsToLegacy(fixture);
+  }
+  if (path === "/odds/live" || path === "/odds") {
+    const id = stripSportmonksFixtureId(url.searchParams.get("fixture"));
+    if (!id) return [];
+    const isLive = path === "/odds/live";
+    const endpoint = isLive ? "inplay" : "pre-match";
+    const rows = await sportmonksGet(`/odds/${endpoint}/fixtures/${encodeURIComponent(id)}?include=bookmaker;market`);
+    return isLive ? sportmonksLiveOddsToLegacy(rows) : sportmonksOddsToLegacy(rows);
+  }
+  if (path === "/standings") {
+    const season = url.searchParams.get("season");
+    if (!season) return [];
+    const rows = await sportmonksGet(`/standings/seasons/${encodeURIComponent(season)}?include=participant;form`);
+    return sportmonksStandingsToLegacy(rows);
+  }
+  if (path === "/teams/statistics") {
+    // Team season summaries use a different type/value model. Keep them unavailable until
+    // a verified mapping exists; the prediction model treats missing context as null.
+    return [];
+  }
+  throw new Error(`Sportmonks için eşlenmemiş veri yolu: ${path}`);
+}
+
 async function api(q) {
+  if (SPORTMONKS_TOKEN) return sportmonksApi(q);
   const r = await fetch(API + q, { headers: { "x-apisports-key": API_KEY } });
   const left = r.headers.get("x-ratelimit-requests-remaining");
   if (left !== null) quota = Number(left);
@@ -149,7 +223,7 @@ async function api(q) {
 async function fetchStatsBatch(ids) {
   if (!ids.length) return new Map();
   const fixtures = await api(`/fixtures?ids=${ids.join("-")}&timezone=${encodeURIComponent(TIMEZONE)}`);
-  return new Map(fixtures.map((f) => [Number(f.fixture?.id), f]));
+  return new Map(fixtures.map((f) => [String(f.fixture?.id), f]));
 }
 
 // Gol olayları (dakikalarıyla). Kendi kalesine golde taraf, güncel skorla eşleşen yönle belirlenir.
@@ -270,7 +344,7 @@ async function fetchLiveOdds(fixtureId) {
 // ---------- İstatistik ayrıştırma (tüm maç / 1. yarı / 2. yarı) ----------
 const FIELDS = [["shots", "Total Shots"], ["sot", "Shots on Goal"], ["xg", "expected_goals"], ["red", "Red Cards"]];
 const emptyBlock = () => ({ shots: {}, sot: {}, xg: {}, red: {} });
-const has = (b) => b.shots.home !== undefined;
+const has = (b) => b.shots.home !== undefined && b.shots.home !== null;
 const diff = (a, b) => (a == null || b == null ? null : Math.max(0, +(a - b).toFixed(3)));
 const numv = (v) => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null);
 
@@ -283,8 +357,10 @@ function parseStats(resp, m) {
       if (!Array.isArray(list) || !list.length) return;
       out.lists[p][side] = list;
       for (const [k, type] of FIELDS) {
-        const v = list.find((s) => s.type === type)?.value;
-        out[p][k][side] = k === "xg" ? (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) : Number(v ?? 0);
+        const row = list.find((s) => s.type === type);
+        if (!row) continue;
+        const v = row.value;
+        out[p][k][side] = k === "xg" ? (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) : numv(v);
       }
     };
     put("all", t.statistics);
@@ -795,7 +871,7 @@ async function poll() {
   const warns = [];
   const safe = async (fn) => { try { await fn(); } catch (e) { warns.push(e.message); } };
   try {
-    if (!API_KEY) { cache.error = "API_KEY tanımlı değil"; return; }
+    if (SPORTMONKS_TOKEN ? false : !API_KEY) { cache.error = SPORTMONKS_TOKEN ? null : "API_KEY tanımlı değil"; return; }
     const now = Date.now();
     const rules = loadRules().filter((r) => r.enabled && !r.draft);
 
@@ -837,7 +913,7 @@ async function poll() {
       statTasks.push(safe(async () => {
         const byFixture = await fetchStatsBatch(batch.map(({ m }) => m.id));
         for (const { m, x } of batch) {
-          const fixture = byFixture.get(Number(m.id));
+          const fixture = byFixture.get(String(m.id));
           if (!fixture) continue;
           x.stats = parseStats(fixture.statistics || [], m);
           // Toplu fixture yanıtı olayları da içeriyorsa, gol koşulları için sakla.

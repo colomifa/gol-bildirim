@@ -622,7 +622,7 @@ function needs(rules, m) {
 
 // ---------- Takip döngüsü ----------
 let schedule = [], scheduleDate = "", liveMap = new Map();
-let finalCheckAt = 0, finalCursor = 0;
+let finalCheckAt = 0, finalCursor = 0, preOddsCursor = 0;
 const extra = new Map();
 // Canlı maçların geçmiş istatistik snapshotları ve olay dönemleri restart sonrası da korunsun.
 try {
@@ -969,26 +969,6 @@ async function poll() {
           x.evTotal = goalTotal;
         }));
       }
-      if (preBudget > 0 && needs(rules, m).pre && x.preAt === undefined) {
-        preBudget--; x.preAt = now;
-        otherTasks.push(safe(async () => {
-          const r = await api(`/odds?fixture=${m.id}&bookmaker=${BOOKMAKER_ID}`);
-          const books = r[0]?.bookmakers || [];
-          const selected = books.find((b) => String(b.id) === String(BOOKMAKER_ID)) || books[0];
-          x.pre = oddsSet(selected?.bets, false);
-        }));
-      }
-
-      // Her maç için maç önü oranı; aynı lig tablosu ve takım profilleri önbellekten paylaşılır.
-      if (profileBudget > 0 && x.preAt === undefined) {
-        profileBudget--; x.preAt = now;
-        profileTasks.push(safe(async () => {
-          const r = await api(`/odds?fixture=${m.id}`);
-          const books = r[0]?.bookmakers || [];
-          const selected = books.find((b) => String(b.id) === String(BOOKMAKER_ID)) || books[0];
-          x.pre = oddsSet(selected?.bets, false);
-        }));
-      }
       const leagueKey = `${m.leagueId}:${m.season}`;
       const standingEntry = profileStore.standings[leagueKey];
       if (profileBudget > 0 && m.leagueId && m.season && (!standingEntry || now - standingEntry.fetchedAt > STANDINGS_STALE)) {
@@ -1012,6 +992,26 @@ async function poll() {
           }));
         }
       }
+    }
+
+    // Maç önü oranlarını tek tek ve dönüşümlü çek: özel alarmın kapsadığı her maçın
+    // oranı zamanla alınsın; tek bir maçın oranı tüm bütçeyi tüketmesin.
+    const oddsCandidates = playing.filter((m) => {
+      const x = extra.get(m.id) || {};
+      return !x.pre && (!x.preAt || now - x.preAt > 15 * 60 * 1000);
+    });
+    if (oddsCandidates.length) {
+      const m = oddsCandidates[preOddsCursor % oddsCandidates.length];
+      preOddsCursor = (preOddsCursor + 1) % oddsCandidates.length;
+      const x = extra.get(m.id) || {};
+      extra.set(m.id, x);
+      x.preAt = now;
+      profileTasks.push(safe(async () => {
+        const r = await api(`/odds?fixture=${m.id}`);
+        const books = r[0]?.bookmakers || [];
+        const selected = books.find((b) => String(b.id) === String(BOOKMAKER_ID)) || books[0];
+        x.pre = oddsSet(selected?.bets, false);
+      }));
     }
 
     await Promise.all([...statTasks, ...otherTasks, ...profileTasks]);

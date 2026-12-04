@@ -70,3 +70,33 @@ test("normalizes standings and namespaces provider fixture ids", () => {
   assert.equal(result.league.standings[0][0].team.id, 10);
   assert.equal(stripSportmonksFixtureId("sm:98765"), "98765");
 });
+
+
+test("maps real Sportmonks shot statistic labels and participant locations", () => {
+  const result = sportmonksFixtureToLegacy({
+    ...fixture,
+    participants: [
+      { id: 20, name: "Away FC", meta: { location: "away" } },
+      { id: 10, name: "Home FC", meta: { location: "home" } },
+    ],
+    scores: [
+      { description: "CURRENT", score: { participant: "home", goals: 2 } },
+      { description: "CURRENT", score: { participant: "away", goals: 1 } },
+    ],
+    statistics: [
+      { participant_id: 20, location: "away", type: { name: "Shots Total" }, data: { value: 9 } },
+      { participant_id: 10, location: "home", type: { name: "Shots Total" }, data: { value: 14 } },
+      { participant_id: 10, location: "home", type: { name: "Shots On Target" }, data: { value: 6 } },
+      { participant_id: 20, location: "away", type: { name: "Shots Insidebox" }, data: { value: 4 } },
+      { participant_id: 10, location: "home", type: { name: "Shots Outsidebox" }, data: { value: 5 } },
+    ],
+    expected: [],
+  });
+  assert.equal(result.teams.home.id, 10);
+  assert.equal(result.teams.away.id, 20);
+  assert.equal(result.goals.home, 2);
+  assert.equal(result.goals.away, 1);
+  assert.equal(result.statistics[0].statistics.find((s) => s.type === "Total Shots").value, 14);
+  assert.equal(result.statistics[1].statistics.find((s) => s.type === "Total Shots").value, 9);
+  assert.equal(result.statistics[0].statistics.find((s) => s.type === "Shots on Goal").value, 6);
+});

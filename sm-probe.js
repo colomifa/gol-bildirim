@@ -37,10 +37,19 @@ async function inspect() {
   }
   const fixtures = Array.isArray(rich.data) ? rich.data : rich.data ? [rich.data] : [];
   const sample = fixtures[0] || null;
-  const statisticTypes = [...new Set((sample?.statistics || []).map((s) => s.type?.name || s.type?.developer_name).filter(Boolean))];
-  const xgRows = sample?.expected || [];
+  const statisticTypes = [...new Set(fixtures.flatMap((f) => (f.statistics || []).map((s) => s.type?.name || s.type?.developer_name)).filter(Boolean))];
+  const xgRows = fixtures.flatMap((f) => f.expected || []);
   const liveXg = xgRows.filter((x) => Number(x.type_id) === 5304 && x.data?.value != null);
-  const events = sample?.events || [];
+  const eventRows = fixtures.reduce((sum, f) => sum + (f.events || []).length, 0);
+  const fixtureSummary = fixtures.map((f) => ({
+    id: f.id,
+    name: f.name || null,
+    leagueId: f.league_id ?? null,
+    state: f.state?.state || f.state?.developer_name || f.state_id || null,
+    stats: (f.statistics || []).length,
+    xg: (f.expected || []).filter((x) => Number(x.type_id) === 5304 && x.data?.value != null).length,
+    events: (f.events || []).length,
+  }));
   let oddsStatus = null;
   let standingsStatus = null;
   if (sample?.id) {
@@ -54,14 +63,11 @@ async function inspect() {
   return {
     status: "ok",
     liveFixtures: fixtures.length,
-    sampleFixtureId: sample?.id ?? null,
-    sampleLeagueId: sample?.league_id ?? null,
-    sampleSeasonId: sample?.season_id ?? null,
-    sampleState: sample?.state?.state || sample?.state?.developer_name || sample?.state_id || null,
+    fixtures: fixtureSummary,
     statisticTypes,
     xgRows: xgRows.length,
     liveXgRows: liveXg.length,
-    eventRows: events.length,
+    eventRows,
     oddsStatus,
     standingsStatus,
     quotaRemaining: rich.remaining,

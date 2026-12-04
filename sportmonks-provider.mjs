@@ -88,7 +88,7 @@ function statLegacyName(stat) {
   if (/expected goals|expected_goals|\bxg\b/.test(name)) return "expected_goals";
   if (/shots on target|shots on goal|shots_on_target/.test(name)) return "Shots on Goal";
   if (/total shots|shots total|total_shots/.test(name)) return "Total Shots";
-  if (/red cards?|red_cards?/.test(name)) return "Red Cards";
+  if (/red cards?|redcards?|red_cards?/.test(name)) return "Red Cards";
   if (/shots inside box|shots insidebox|inside the box/.test(name)) return "Shots insidebox";
   if (/shots outside box|shots outsidebox|outside the box/.test(name)) return "Shots outsidebox";
   if (/fouls?/.test(name)) return "Fouls";

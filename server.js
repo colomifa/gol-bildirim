@@ -1024,7 +1024,7 @@ async function poll() {
       if (!x.pre) continue;
       const window10 = goalWindowStats(x, m, 10);
       if (!window10.ready) continue;
-      const candidate = trailingFavoriteShotAlert(m, window10.metrics.shots);
+      const candidate = trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots);
       if (!candidate) continue;
       const alertKey = "builtin-trailing-favorite-shots:" + m.id;
       if (fired[alertKey]) continue;

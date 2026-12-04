@@ -50,6 +50,13 @@ async function inspect() {
     xg: (f.expected || []).filter((x) => Number(x.type_id) === 5304 && x.data?.value != null).length,
     events: (f.events || []).length,
   }));
+  const today = new Date().toISOString().slice(0, 10);
+  const daily = await get(`/fixtures/date/${today}?include=participants;league;state;scores;statistics.type;xGFixture&per_page=50`);
+  const dailyFixtures = Array.isArray(daily.data) ? daily.data : daily.data ? [daily.data] : [];
+  const dailyXgFixtures = dailyFixtures.filter((f) => (f.expected || []).some((x) => Number(x.type_id) === 5304 && x.data?.value != null)).length;
+  const dailyStatisticTypes = [...new Set(dailyFixtures.flatMap((f) => (f.statistics || []).map((x) => x.type?.name || x.type?.developer_name)).filter(Boolean))];
+  const leagues = await get("/leagues?include=country&per_page=50");
+  const leagueRows = Array.isArray(leagues.data) ? leagues.data : leagues.data ? [leagues.data] : [];
   let oddsStatus = null;
   let standingsStatus = null;
   if (sample?.id) {
@@ -65,6 +72,12 @@ async function inspect() {
     liveFixtures: fixtures.length,
     fixtures: fixtureSummary,
     statisticTypes,
+    dailyFixtures: dailyFixtures.length,
+    dailyXgFixtures,
+    dailyStatisticTypes,
+    availableLeagues: leagueRows.map((l) => ({ id: l.id, name: l.name, country: l.country?.name || null })),
+    dailyStatus: daily.status,
+    leaguesStatus: leagues.status,
     xgRows: xgRows.length,
     liveXgRows: liveXg.length,
     eventRows,

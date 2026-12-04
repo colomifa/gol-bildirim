@@ -146,7 +146,7 @@ let quota = null;
 async function sportmonksGet(path) {
   if (!SPORTMONKS_TOKEN) throw new Error("SPORTMONKS_TOKEN tanımlı değil");
   const response = await fetch(`${SPORTMONKS_API}${path}`, {
-    headers: { Authorization: `Bearer ${SPORTMONKS_TOKEN}`, Accept: "application/json" },
+    headers: { Authorization: SPORTMONKS_TOKEN, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
   });
   const payload = await response.json().catch(() => ({}));

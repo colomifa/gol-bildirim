@@ -10,7 +10,8 @@ import {
 } from "./sportmonks-provider.mjs";
 
 const env = process.env;
-const { BOT_TOKEN, CHAT_ID, PANEL_PASSWORD, API_KEY, SPORTMONKS_TOKEN, DATA_DIR = ".", TIMEZONE = "Europe/Istanbul", BOOKMAKER_ID = "8" } = env;
+const { BOT_TOKEN, CHAT_ID, PANEL_PASSWORD, API_KEY, SPORTMONKS_TOKEN, DATA_DIR = ".", TIMEZONE = "Europe/Istanbul", BOOKMAKER_ID: LEGACY_BOOKMAKER_ID = "8" } = env;
+const BOOKMAKER_ID = SPORTMONKS_TOKEN ? (env.SPORTMONKS_BOOKMAKER_ID || "") : LEGACY_BOOKMAKER_ID;
 const sec = (v, def, min) => Math.max(min, Number(v) || def);
 const POLL = 60;                 // canlı maç listesi ve kontrol döngüsü: 60 saniye
 const STATS = 60;                // istatistik güncelleme kontrolü: 60 saniye

@@ -636,6 +636,7 @@ function saveMatchState() {
       hist: x.hist || [], goals: x.goals || [], events: x.events || [], eventPeriods: x.eventPeriods || [],
       evTotal: x.evTotal ?? null, eventsAt: x.eventsAt ?? 0, lastModelSampleMinute: x.lastModelSampleMinute ?? null,
       liveOdds: x.liveOdds || null, liveOddsAt: x.liveOddsAt ?? 0,
+      pre: x.pre || null, preAt: x.preAt ?? 0,
     };
     fs.writeFileSync(MATCH_STATE_FILE, JSON.stringify(out));
   } catch (e) { console.error("Maç dönem geçmişi kaydedilemedi:", e.message); }
@@ -994,27 +995,48 @@ async function poll() {
       }
     }
 
-    // Maç önü oranlarını tek tek ve dönüşümlü çek: özel alarmın kapsadığı her maçın
-    // oranı zamanla alınsın; tek bir maçın oranı tüm bütçeyi tüketmesin.
-    const oddsCandidates = playing.filter((m) => {
-      const x = extra.get(m.id) || {};
-      return !x.pre && (!x.preAt || now - x.preAt > 15 * 60 * 1000);
-    });
-    // Her turda birden fazla eksik oranı tamamla; tek maç/dakika yaklaşımı
-    // çok sayıda canlı maç varken bir maçın oranını onlarca dakika geciktiriyordu.
-    const oddsBatch = Math.min(5, oddsCandidates.length);
+    // Maç önü oranları: günlük fikstürdeki TÜM maçlar için, maç başlamadan önce
+    // alınır. Canlı maçlar da yedek olarak sorgulanır; bulunan oranlar diske yazılır.
+    // En erken başlayacak maçlar önce işlenir, eksik kayıtlar 5 dakikada bir denenir.
+    const oddsCandidates = all
+      .filter((m) => !FINISHED.has(m.short))
+      .sort((a, b) => (Number(a.kickoff) || 0) - (Number(b.kickoff) || 0))
+      .filter((m) => {
+        const x = extra.get(m.id) || {};
+        return !x.pre && (!x.preAt || now - x.preAt > 5 * 60 * 1000);
+      });
+    const oddsBatch = Math.min(10, oddsCandidates.length);
     for (let i = 0; i < oddsBatch; i++) {
       const m = oddsCandidates[(preOddsCursor + i) % oddsCandidates.length];
       const x = extra.get(m.id) || {};
       extra.set(m.id, x);
-      x.preAt = now;
       profileTasks.push(safe(async () => {
-        const r = await api(`/odds?fixture=${m.id}`);
-        const books = r[0]?.bookmakers || [];
-        const selected = books.find((b) => String(b.id) === String(BOOKMAKER_ID)) || books[0];
-        x.pre = oddsSet(selected?.bets, false);
-        if (x.pre) console.log("[pre-odds] alındı", m.home, "-", m.away, x.pre.home, x.pre.away);
-        else console.log("[pre-odds] bulunamadı", m.home, "-", m.away, "bookmakers=", books.length);
+        try {
+          const r = await api(`/odds?fixture=${m.id}`);
+          const books = r[0]?.bookmakers || [];
+          const ordered = [
+            ...books.filter((b) => String(b.id) === String(BOOKMAKER_ID)),
+            ...books.filter((b) => String(b.id) !== String(BOOKMAKER_ID)),
+          ];
+          let parsed = null;
+          for (const book of ordered) {
+            parsed = oddsSet(book.bets, false);
+            if (parsed?.home && parsed?.draw && parsed?.away) break;
+          }
+          x.pre = parsed?.home && parsed?.draw && parsed?.away ? parsed : null;
+          x.preAt = now;
+          if (x.pre) {
+            x.preCapturedAt = now;
+            console.log("[pre-odds] alındı", m.home, "-", m.away, x.pre.home, x.pre.draw, x.pre.away);
+            saveMatchState();
+          } else {
+            console.log("[pre-odds] bulunamadı", m.home, "-", m.away, "bookmakers=", books.length,
+              "markets=", ordered.flatMap((b) => (b.bets || []).map((v) => v.name)).slice(0, 12).join("|"));
+          }
+        } catch (error) {
+          x.preAt = now - 4 * 60 * 1000; // kısa aralıkla yeniden dene
+          throw error;
+        }
       }));
     }
     if (oddsCandidates.length) preOddsCursor = (preOddsCursor + oddsBatch) % oddsCandidates.length;

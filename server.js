@@ -267,17 +267,21 @@ function norm(f) {
 }
 
 function pick1x2(bets, re) {
-  const b = (bets || []).find((x) => re.test(x.name));
-  if (!b) return null;
-  const o = {};
-  for (const v of b.values || []) {
-    if (v.suspended) continue;
-    const k = String(v.value).toLowerCase();
-    if (k === "home" || k === "1") o.home = Number(v.odd);
-    else if (k === "draw" || k === "x") o.draw = Number(v.odd);
-    else if (k === "away" || k === "2") o.away = Number(v.odd);
+  const markets = (bets || []).filter((x) => re.test(String(x.name || "")));
+  for (const b of markets) {
+    const o = {};
+    for (const v of b.values || []) {
+      if (v.suspended) continue;
+      const k = String(v.value || v.label || v.name || "").trim().toLowerCase();
+      const odd = Number(v.odd);
+      if (!Number.isFinite(odd) || odd <= 1) continue;
+      if (/^(home|1|1\s*\(home\)|home win|1x2\s*1)$/.test(k)) o.home = odd;
+      else if (/^(draw|x|tie|1x2\s*x)$/.test(k)) o.draw = odd;
+      else if (/^(away|2|2\s*\(away\)|away win|1x2\s*2)$/.test(k)) o.away = odd;
+    }
+    if (o.home && o.draw && o.away) return o;
   }
-  return o.home || o.draw || o.away ? o : null;
+  return null;
 }
 
 function pickOU(bets, line = 2.5) {
@@ -299,7 +303,7 @@ function pickOU(bets, line = 2.5) {
 }
 
 function oddsSet(bets, live) {
-  const w = pick1x2(bets, live ? /^(fulltime result|match winner)$/i : /^(fulltime result|match winner)$/i) || {};
+  const w = pick1x2(bets, /^(1x2|fulltime result|full time result|match winner|match result|3 way result|three way result|winner)$/i) || {};
   const ou = pickOU(bets) || {};
   const o = { ...w, over25: ou.over, under25: ou.under };
   return Object.values(o).some((v) => v) ? o : null;

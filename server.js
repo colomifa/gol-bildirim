@@ -1028,8 +1028,17 @@ async function poll() {
       const x = extra.get(m.id) || {};
       if (!x.pre) continue;
       const window10 = goalWindowStats(x, m, 10);
-      if (!window10.ready) continue;
-      const candidate = trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots);
+      const candidate = window10.ready
+        ? trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots)
+        : null;
+      if (/leverkusen/i.test(m.home + " " + m.away)) {
+        console.log("[custom-rule-check]", m.home, "-", m.away, {
+          minute: m.minute, score: [m.homeGoals, m.awayGoals],
+          preOdds: x.pre || null, windowReady: window10.ready,
+          windowReason: window10.reason || null, last10Shots: window10.metrics?.shots || null,
+          candidate: candidate || null, alreadyFired: !!fired["builtin-trailing-favorite-shots:" + m.id]
+        });
+      }
       if (!candidate) continue;
       const alertKey = "builtin-trailing-favorite-shots:" + m.id;
       if (fired[alertKey]) continue;

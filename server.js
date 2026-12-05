@@ -631,7 +631,7 @@ const extra = new Map();
 // Canlı maçların geçmiş istatistik snapshotları ve olay dönemleri restart sonrası da korunsun.
 try {
   const saved = JSON.parse(fs.readFileSync(MATCH_STATE_FILE, "utf8"));
-  for (const [id, value] of Object.entries(saved || {})) extra.set(Number(id), value);
+  for (const [id, value] of Object.entries(saved || {})) extra.set(String(id), value);
 } catch {}
 function saveMatchState() {
   try {

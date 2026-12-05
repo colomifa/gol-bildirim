@@ -1000,9 +1000,11 @@ async function poll() {
       const x = extra.get(m.id) || {};
       return !x.pre && (!x.preAt || now - x.preAt > 15 * 60 * 1000);
     });
-    if (oddsCandidates.length) {
-      const m = oddsCandidates[preOddsCursor % oddsCandidates.length];
-      preOddsCursor = (preOddsCursor + 1) % oddsCandidates.length;
+    // Her turda birden fazla eksik oranı tamamla; tek maç/dakika yaklaşımı
+    // çok sayıda canlı maç varken bir maçın oranını onlarca dakika geciktiriyordu.
+    const oddsBatch = Math.min(5, oddsCandidates.length);
+    for (let i = 0; i < oddsBatch; i++) {
+      const m = oddsCandidates[(preOddsCursor + i) % oddsCandidates.length];
       const x = extra.get(m.id) || {};
       extra.set(m.id, x);
       x.preAt = now;
@@ -1011,8 +1013,11 @@ async function poll() {
         const books = r[0]?.bookmakers || [];
         const selected = books.find((b) => String(b.id) === String(BOOKMAKER_ID)) || books[0];
         x.pre = oddsSet(selected?.bets, false);
+        if (x.pre) console.log("[pre-odds] alındı", m.home, "-", m.away, x.pre.home, x.pre.away);
+        else console.log("[pre-odds] bulunamadı", m.home, "-", m.away, "bookmakers=", books.length);
       }));
     }
+    if (oddsCandidates.length) preOddsCursor = (preOddsCursor + oddsBatch) % oddsCandidates.length;
 
     await Promise.all([...statTasks, ...otherTasks, ...profileTasks]);
 

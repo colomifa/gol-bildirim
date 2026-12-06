@@ -1073,7 +1073,7 @@ async function poll() {
       const candidate = window10.ready
         ? trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots)
         : null;
-      if (/leverkusen|heerenveen/i.test(m.home + " " + m.away)) {
+      if (/leverkusen|heerenveen|nac\s*breda|nac breda/i.test(m.home + " " + m.away)) {
         console.log("[custom-rule-check]", m.home, "-", m.away, {
           minute: m.minute, score: [m.homeGoals, m.awayGoals],
           preOdds: x.pre || null, windowReady: window10.ready,

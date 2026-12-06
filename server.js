@@ -130,12 +130,28 @@ try { active = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8")).active !== fal
 // ---------- Telegram ----------
 const htmlSafe = (v) => String(v ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 async function sendTelegram(text) {
-  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+  const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
+  const send = (body) => fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: CHAT_ID, text, parse_mode: "HTML" }),
+    body: JSON.stringify({ chat_id: CHAT_ID, ...body }),
   });
-  if (!r.ok) throw new Error("Telegram hatası: " + (await r.text()));
+  let r = await send({ text, parse_mode: "HTML" });
+  if (r.ok) return;
+  const errorText = await r.text();
+  // Bozuk/eksik HTML etiketleri bildirimi tamamen düşürmesin; biçimsiz metinle tekrar gönder.
+  if (/can't parse entities|unsupported start tag|can't find end tag/i.test(errorText)) {
+    const plain = String(text)
+      .replace(/<\/?(?:b|i|u|s|strong|em|code|pre|a)(?:\s[^>]*)?>/gi, "")
+      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    r = await send({ text: plain });
+    if (r.ok) {
+      console.warn("Telegram HTML biçimi hatalıydı; bildirim düz metin olarak gönderildi.");
+      return;
+    }
+  }
+  throw new Error("Telegram hatası: " + errorText);
 }
 
 // ---------- Sportmonks / API-Football provider ----------
@@ -1057,7 +1073,7 @@ async function poll() {
       const candidate = window10.ready
         ? trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots)
         : null;
-      if (/leverkusen/i.test(m.home + " " + m.away)) {
+      if (/leverkusen|heerenveen/i.test(m.home + " " + m.away)) {
         console.log("[custom-rule-check]", m.home, "-", m.away, {
           minute: m.minute, score: [m.homeGoals, m.awayGoals],
           preOdds: x.pre || null, windowReady: window10.ready,

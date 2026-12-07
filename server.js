@@ -1063,24 +1063,36 @@ async function poll() {
 
     await Promise.all([...statTasks, ...otherTasks, ...profileTasks]);
 
-    // Yalnızca Gol Bildirim'e özel kural: maç önü favorisi 1 gol geride ve
-    // son 10 dakikada en az 3 şut attıysa Telegram'a doğrudan bildirim gönder.
+    // Gol Bildirim özel kuralı tüm canlı maçlarda çalışır; tanılama takım adına bağlı değildir.
     for (const m of playing) {
-      if (!RUNNING.has(m.short)) continue;
       const x = extra.get(m.id) || {};
-      if (!x.pre) continue;
+      const alertKey = "builtin-trailing-favorite-shots:" + m.id;
+      if (!RUNNING.has(m.short)) {
+        console.log("[custom-rule-check]", m.home, "-", m.away, {
+          status: m.short, eligible: false, reason: "Canlı oyun durumu desteklenen statülerde değil"
+        });
+        continue;
+      }
+      if (!x.pre) {
+        console.log("[custom-rule-check]", m.home, "-", m.away, {
+          minute: m.minute, score: [m.homeGoals, m.awayGoals],
+          eligible: true, reason: "Maç önü 1X2 oranı henüz alınmamış", alreadyFired: !!fired[alertKey]
+        });
+        continue;
+      }
       const window10 = goalWindowStats(x, m, 10);
       const candidate = window10.ready
         ? trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots)
         : null;
-      if (/leverkusen|heerenveen|nac\s*breda|nac breda/i.test(m.home + " " + m.away)) {
-        console.log("[custom-rule-check]", m.home, "-", m.away, {
-          minute: m.minute, score: [m.homeGoals, m.awayGoals],
-          preOdds: x.pre || null, windowReady: window10.ready,
-          windowReason: window10.reason || null, last10Shots: window10.metrics?.shots || null,
-          candidate: candidate || null, alreadyFired: !!fired["builtin-trailing-favorite-shots:" + m.id]
-        });
-      }
+      console.log("[custom-rule-check]", m.home, "-", m.away, {
+        minute: m.minute, score: [m.homeGoals, m.awayGoals],
+        preOdds: x.pre, windowReady: window10.ready,
+        windowReason: window10.reason || null, last10Shots: window10.metrics?.shots || null,
+        candidate: candidate || null, alreadyFired: !!fired[alertKey],
+        reason: !window10.ready ? "Son 10 dakika istatistik penceresi hazır değil"
+          : candidate ? (fired[alertKey] ? "Bu maç için bildirim daha önce gönderilmiş" : "Koşullar sağlandı")
+          : "Oran/skor/şut koşullarından en az biri sağlanmadı"
+      });
       if (!candidate) continue;
       const alertKey = "builtin-trailing-favorite-shots:" + m.id;
       if (fired[alertKey]) continue;

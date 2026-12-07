@@ -1094,7 +1094,6 @@ async function poll() {
           : "Oran/skor/şut koşullarından en az biri sağlanmadı"
       });
       if (!candidate) continue;
-      const alertKey = "builtin-trailing-favorite-shots:" + m.id;
       if (fired[alertKey]) continue;
       await safe(async () => {
         const team = candidate.side === "home" ? m.home : m.away;

@@ -657,6 +657,7 @@ function saveMatchState() {
       evTotal: x.evTotal ?? null, eventsAt: x.eventsAt ?? 0, lastModelSampleMinute: x.lastModelSampleMinute ?? null,
       liveOdds: x.liveOdds || null, liveOddsAt: x.liveOddsAt ?? 0,
       pre: x.pre || null, preAt: x.preAt ?? 0,
+      trailingFavoritePending: x.trailingFavoritePending || null,
     };
     fs.writeFileSync(MATCH_STATE_FILE, JSON.stringify(out));
   } catch (e) { console.error("Maç dönem geçmişi kaydedilemedi:", e.message); }
@@ -1081,20 +1082,38 @@ async function poll() {
         continue;
       }
       const window10 = goalWindowStats(x, m, 10);
-      const candidate = window10.ready
+      const scoreAndOddsEligible = trailingFavoriteShotAlert(
+        { ...m, preOdds: x.pre },
+        { home: 3, away: 3 },
+      );
+      if (!window10.ready && scoreAndOddsEligible && !fired[alertKey]) {
+        x.trailingFavoritePending ||= {
+          side: scoreAndOddsEligible.side,
+          odd: scoreAndOddsEligible.odd,
+          firstSeenMinute: Number(m.minute) || 0,
+          scoreAtFirstSeen: [m.homeGoals, m.awayGoals],
+          createdAt: Date.now(),
+        };
+      }
+      if (window10.ready && (!scoreAndOddsEligible || !x.trailingFavoritePending)) {
+        x.trailingFavoritePending = null;
+      }
+      const candidate = window10.ready && (scoreAndOddsEligible || x.trailingFavoritePending)
         ? trailingFavoriteShotAlert({ ...m, preOdds: x.pre }, window10.metrics.shots)
         : null;
       console.log("[custom-rule-check]", m.home, "-", m.away, {
         minute: m.minute, score: [m.homeGoals, m.awayGoals],
         preOdds: x.pre, windowReady: window10.ready,
         windowReason: window10.reason || null, last10Shots: window10.metrics?.shots || null,
+        pendingSince: x.trailingFavoritePending?.firstSeenMinute ?? null,
         candidate: candidate || null, alreadyFired: !!fired[alertKey],
-        reason: !window10.ready ? "Son 10 dakika istatistik penceresi hazır değil"
+        reason: !window10.ready
+          ? (x.trailingFavoritePending ? "Favori geride; şut penceresi hazır olunca yeniden değerlendirilecek" : "Son 10 dakika istatistik penceresi hazır değil")
           : candidate ? (fired[alertKey] ? "Bu maç için bildirim daha önce gönderilmiş" : "Koşullar sağlandı")
           : "Oran/skor/şut koşullarından en az biri sağlanmadı"
       });
       if (!candidate) continue;
-      if (fired[alertKey]) continue;
+      if (fired[alertKey]) { x.trailingFavoritePending = null; continue; }
       await safe(async () => {
         const team = candidate.side === "home" ? m.home : m.away;
         const opponent = candidate.side === "home" ? m.away : m.home;
@@ -1111,6 +1130,7 @@ async function poll() {
         await sendTelegram(message);
         const sentAt = Date.now();
         fired[alertKey] = sentAt;
+        x.trailingFavoritePending = null;
         saveFired();
         addNotification(m, { name: "Gerideki favori: son 10 dk 3 şut" }, m.minute, sentAt);
         console.log("Özel kural bildirimi gönderildi:", team, m.home, "-", m.away);
@@ -1163,6 +1183,7 @@ async function poll() {
       finalCheckAt = now;
       await safe(updateFinalScores);
     }
+    saveMatchState();
     syncNotificationLiveState();
 
     // Her canlı maç için son 10 ve 15 dakikalık gol baskısı puanlarını üret.

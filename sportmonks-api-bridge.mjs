@@ -37,6 +37,25 @@ app.get("/diagnostics", async (_req, res) => {
     res.status(error.status || 502).json({ ok: false, provider: "Sportmonks", date, error: "Sportmonks API test failed", status: error.status || 502 });
   }
 });
+app.get("/fixtures-summary", async (_req, res) => {
+  const date = todayInTimezone();
+  try {
+    const data = await sportmonksGet(`/fixtures/date/${date}?include=${INCLUDE}`);
+    const matches = data.map((fixture) => ({
+      id: fixture.id,
+      name: fixture.name || null,
+      starting_at: fixture.starting_at || null,
+      state: fixture.state?.name || fixture.state?.short_name || null,
+      league: fixture.league?.name || null,
+      participants: (fixture.participants || []).map((p) => p.name).filter(Boolean),
+      scores: (fixture.scores || []).map((s) => ({ description: s.description, score: s.score?.goals ?? s.score ?? null, participant: s.participant?.name || null }))
+    }));
+    res.json({ ok: true, date, count: matches.length, matches });
+  } catch (error) {
+    console.error("Fixture summary:", error.message);
+    res.status(error.status || 502).json({ ok: false, date, error: "Could not retrieve fixture summary", status: error.status || 502 });
+  }
+});
 app.get("/v1/diagnostics", authorize, async (_req, res) => {
   const date = todayInTimezone();
   try {

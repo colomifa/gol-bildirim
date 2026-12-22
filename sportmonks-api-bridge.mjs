@@ -24,6 +24,19 @@ function authorize(req, res, next) {
   next();
 }
 app.get("/health", (_req, res) => res.json({ ok: true, providerConfigured: Boolean(SPORTMONKS_TOKEN), timezone: TIMEZONE }));
+app.get("/diagnostics", async (_req, res) => {
+  const date = todayInTimezone();
+  try {
+    const [fixtures, live] = await Promise.all([
+      sportmonksGet(`/fixtures/date/${date}?include=${INCLUDE}`),
+      sportmonksGet(`/livescores/inplay?include=${INCLUDE}`)
+    ]);
+    res.json({ ok: true, provider: "Sportmonks", date, fixturesCount: fixtures.length, liveCount: live.length, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error("Public Sportmonks diagnostics:", error.message);
+    res.status(error.status || 502).json({ ok: false, provider: "Sportmonks", date, error: "Sportmonks API test failed", status: error.status || 502 });
+  }
+});
 app.get("/v1/diagnostics", authorize, async (_req, res) => {
   const date = todayInTimezone();
   try {
